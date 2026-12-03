@@ -16,4 +16,10 @@ pub enum StakingError {
     FreezePeriodNotElapsed,
     #[msg("Overflow")]
     Overflow,
+    #[msg("No rewards to claim")]
+    NoRewardsToClaim,
+    #[msg("Invalid tokens claimed")]
+    InvalidTokensClaimed,
+    #[msg("Invalid collection staking counter")]
+    InvalidStakingCounter,
 }

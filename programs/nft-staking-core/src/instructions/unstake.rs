@@ -9,6 +9,7 @@ use mpl_core::{
 };
 use crate::state::Config;
 use crate::errors::StakingError;
+use super::staking_stats::update_total_staked;
 
 // Constant for time calculations
 const SECONDS_PER_DAY: i64 = 86400;
@@ -87,6 +88,7 @@ impl<'info> Unstake<'info> {
         let mut attribute_list: Vec<Attribute> = Vec::with_capacity(fetched_attribute_list.attribute_list.len());
         let mut staked_value: Option<&str> = None;
         let mut staked_at_value: Option<&str> = None;
+        let mut tokens_claimed_value: Option<&str> = None;
         
         for attribute in &fetched_attribute_list.attribute_list {
             match attribute.key.as_str() {
@@ -104,6 +106,13 @@ impl<'info> Unstake<'info> {
                         value: "0".to_string() 
                     });
                 }
+                "tokens_claimed" => {
+                    tokens_claimed_value = Some(&attribute.value);
+                    attribute_list.push(Attribute { 
+                        key: "tokens_claimed".to_string(), 
+                        value: "0".to_string() 
+                    });
+                }
                 _ => {
                     attribute_list.push(attribute.clone());
                 }
@@ -117,6 +126,12 @@ impl<'info> Unstake<'info> {
             .parse::<i64>()
             .map_err(|_| StakingError::InvalidTimestamp)?;
 
+        let tokens_claimed_value = tokens_claimed_value
+          .ok_or(StakingError::InvalidTokensClaimed)?
+          .parse::<u64>()
+          .map_err(|_| StakingError::InvalidTokensClaimed)?;
+        
+
         // Calculate staked time in days
         let elapsed_seconds = current_timestamp
             .checked_sub(staked_at_timestamp)
@@ -128,6 +143,16 @@ impl<'info> Unstake<'info> {
 
         require!(staked_time_days > 0, StakingError::FreezePeriodNotElapsed);
         require!(staked_time_days >= self.config.freeze_period as i64, StakingError::FreezePeriodNotElapsed);
+
+ // Calculate rewards to the user
+        let amount = (staked_time_days as u64)
+            .checked_mul(self.config.points_per_stake as u64)
+            .ok_or(StakingError::Overflow)?;
+
+
+        let claimable_amount = amount
+            .checked_sub(tokens_claimed_value)
+            .ok_or(StakingError::Overflow)?;
 
         // Update the NFT attributes with reset values
         UpdatePluginV1CpiBuilder::new(&self.mpl_core_program.to_account_info())
@@ -149,11 +174,6 @@ impl<'info> Unstake<'info> {
             .plugin(Plugin::FreezeDelegate(FreezeDelegate { frozen: false }))
             .invoke_signed(&[signer_seeds])?;
 
-        // Calculate rewards to the user
-        let amount = (staked_time_days as u64)
-            .checked_mul(self.config.points_per_stake as u64)
-            .ok_or(StakingError::Overflow)?;
-
         // Prepare signer seeds for config PDA
         let config_seeds = &[
             b"config",
@@ -170,8 +190,25 @@ impl<'info> Unstake<'info> {
             authority: self.config.to_account_info(),
         };
         let cpi_ctx = CpiContext::new_with_signer(cpi_program, cpi_accounts, config_signer_seeds);
-        mint_to_checked(cpi_ctx, amount, self.rewards_mint.decimals)?;
+    
+        if claimable_amount > 0 {
+            mint_to_checked(
+                cpi_ctx,
+                claimable_amount,
+                self.rewards_mint.decimals
+    )?;
+}
         
+        // Decrement the collection staking counter
+update_total_staked(
+    &self.collection.to_account_info(),
+    &self.user.to_account_info(),
+    &self.update_authority.to_account_info(),
+    &self.system_program.to_account_info(),
+    &self.mpl_core_program.to_account_info(),
+    signer_seeds,
+    false,
+)?;
         Ok(())
     }
 }

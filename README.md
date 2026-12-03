@@ -108,3 +108,78 @@ anchor-lang = "0.32.1"
 anchor-spl = "0.32.1"
 mpl-core = { version = "0.11.1", features = ["anchor"] }
 ```
+## Week 5 — Turbin3 Assignment
+
+This project extends the original Metaplex Core NFT staking program by Andreia Canadas.
+
+### Implemented features
+
+**Claim Rewards Without Unstaking**
+- Claim accumulated staking rewards while keeping the NFT staked and frozen.
+- Track previously claimed rewards using the `tokens_claimed` NFT attribute.
+- Prevent duplicate reward claims.
+- Allow unstaking without additional minting if all rewards have already been claimed.
+
+**Burn-to-Earn**
+- Burn staked NFTs using the Metaplex Core BurnDelegate plugin.
+- Receive outstanding staking rewards plus a bonus equivalent to 30 days of staking.
+- Enforce the minimum staking period before burning.
+- Execute burning and reward minting atomically.
+
+**Collection-Level Staking Statistics**
+- Store the `total_staked` counter using the collection Attributes plugin.
+- Increment the counter on stake.
+- Decrement the counter on unstake and burn.
+- Preserve the counter when claiming rewards.
+
+### Test results
+
+11 integration tests passed, covering collection creation, NFT minting, staking, reward claims, duplicate claim rejection, unstaking, restaking and Burn-to-Earn.
+
+The test scenario verified:
+- 80 tokens earned after eight days of staking.
+- No duplicate rewards on unstaking.
+- 380 additional tokens received through Burn-to-Earn, including a 300-token bonus.
+
+### Development environment
+
+- Anchor CLI 1.2.1
+- Anchor Lang 0.32.1
+- Solana CLI 4.1.2
+- Metaplex Core 0.11.1 (Cargo dependency requirement)
+- Surfpool 1.6.1
+- Node.js 22
+- Yarn 1.22.22
+
+### Running tests
+
+Start Surfpool in a separate terminal:
+
+```bash
+surfpool start --no-deploy --no-tui
+```
+
+Build and deploy the program locally:
+
+```bash
+yarn install
+anchor build
+solana airdrop 100 --url localhost
+solana program deploy target/deploy/nft_staking_core.so \
+  --program-id target/deploy/nft_staking_core-keypair.json \
+  --url localhost
+```
+
+Run the integration tests:
+
+```bash
+anchor test --skip-local-validator --skip-deploy
+```
+
+### Scope
+
+All three mandatory features were implemented. The optional time-based transfer Oracle plugin was not implemented.
+
+Direct assertions of collection counter values, NFT freeze status and post-burn asset state remain future testing improvements.
+
+![Integration test results](test-results.png)
